@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from mt5ctl import scripts
+from mt5ctl import mt5spec, scripts
 from mt5ctl.models import ServiceScope
 
 
@@ -141,3 +141,22 @@ kill $T $L
 """
     out = run(script).stdout
     assert "T=main" in out and "L=no" in out and "L=related" in out
+
+
+def test_status_counts_a_trade_session_on_any_port_but_not_loopback() -> None:
+    """A demo server's trade session on port 1950 is a connection; loopback is not."""
+    lines = [
+        '0 0 10.0.0.2:40000 203.0.113.7:1950 users:(("main",pid=11,fd=3))',
+        '0 0 10.0.0.2:40001 203.0.113.8:443 users:(("main",pid=12,fd=3))',
+        '0 0 127.0.0.1:40002 127.0.0.1:8080 users:(("main",pid=13,fd=3))',
+        '0 0 [::1]:40003 [::1]:8080 users:(("main",pid=14,fd=3))',
+        '0 0 [::ffff:127.0.0.1]:40004 [::ffff:127.0.0.1]:80 users:(("main",pid=15,fd=3))',
+    ]
+    out = subprocess.run(
+        ["awk", f"$4 !~ /{mt5spec.LOOPBACK_PEER_ERE}/"],
+        input="\n".join(lines) + "\n",
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert [line.split("pid=")[1].split(",")[0] for line in out.splitlines()] == ["11", "12"]

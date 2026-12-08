@@ -90,9 +90,12 @@ TERMINAL_EXECUTABLES = ("terminal64.exe",)
 # profile, journal line "exit with code 0" -- provided taskkill runs with the
 # terminal's DISPLAY and XAUTHORITY, and no modal window is open.
 
-# TCP port broker trade servers listen on; an established connection to it from
-# the terminal process counts as "connected".
-BROKER_PORT = 443
+# An established TCP connection from the terminal process to any address other
+# than loopback counts as "connected". The trade server's port differs by broker
+# and server (Darwinex-Demo: 1950 on one account, 443 on another), and between
+# logins the terminal also holds port 443 to the access points it pings; a
+# refused or lost session in the journal overrides the sockets (see `status`).
+LOOPBACK_PEER_ERE = r"^(127\.|\[::1\]|\[::ffff:127\.)"
 
 # The journal: one file per day in <data dir>/logs (Help: "Journal"), named
 # YYYYMMDD.log, UTF-16LE with BOM; lines are tab-separated:

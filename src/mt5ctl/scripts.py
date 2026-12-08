@@ -894,7 +894,8 @@ def build_status_script(
         TERM|<id>|<state>|<active s|-1>|<journal age s|-1>|<estab|-1>|<b64 journal tail>|<procs|-1>|<b64 events>
 
     ``active`` is the unit's uptime. ``estab`` counts established connections
-    to :data:`mt5spec.BROKER_PORT` owned by the unit's terminal processes; ``-1``
+    to a non-loopback address (:data:`mt5spec.LOOPBACK_PEER_ERE`) owned by the
+    unit's terminal processes; ``-1``
     means it could not be attributed (no ``ss``, no permission, no process), not
     "disconnected". ``procs`` counts the terminal's own processes in the unit
     (``-1``: the unit's cgroup could not be read), so an active unit whose
@@ -967,7 +968,7 @@ emit() {{
     if [ -n "$pids" ]; then
       estab=0
       for p in $pids; do
-        n=$(printf '%s\\n' "$SS" | awk '$4 ~ /:{mt5spec.BROKER_PORT}$/' | grep -c "pid=$p,")
+        n=$(printf '%s\\n' "$SS" | awk '$4 !~ /{mt5spec.LOOPBACK_PEER_ERE}/' | grep -c "pid=$p,")
         estab=$((estab + n))
       done
     fi

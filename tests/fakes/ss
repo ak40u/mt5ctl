@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ss stand-in: one established connection to a broker port (:443) for every
+# ss stand-in: one established connection to a broker (:443) for every
 # process whose argv[0] is terminal64.exe, so that the socket check finds the
 # fake terminal "connected" whether or not the machine has the real ss.
 for d in /proc/[0-9]*; do
