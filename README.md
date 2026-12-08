@@ -386,10 +386,14 @@ needs no sudo.
   included, and the real lines of failed expert loads). Every assumption about
   undocumented behaviour is in one module, [`mt5spec.py`](src/mt5ctl/mt5spec.py),
   each with its source; of `expertmode`, only the "Allow Algo Trading" bit is known.
-- **The broker connection is judged by sockets first.** `status` counts the
-  terminal's established connections to port 443 when it can attribute them,
-  and reads the journal otherwise. A broker on another port would show as not
-  connected.
+- **The broker connection is judged by sockets, unless the journal says no.**
+  `status` counts the terminal's established connections to port 443 when it
+  can attribute them, and reads the journal otherwise. A terminal also holds
+  port 443 while it pings access points, so a refused login ("authorization on
+  <server> failed") or a lost connection after the latest start makes it not
+  connected whatever the sockets say; those lines are read from the whole
+  journal file. A broker on another port would show as not connected. After a
+  start, verify waits for "authorized" in the journal, not for a socket.
 - **A confirmation is the caller's word.** `--confirm` / `confirm=true` is what
   lets a change reach a live terminal; over MCP the model sets it, so it is a
   guard against mistakes, not proof that a person agreed. Clients that ask

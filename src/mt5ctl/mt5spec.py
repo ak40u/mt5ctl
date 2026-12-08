@@ -135,8 +135,8 @@ JOURNAL_LEVEL_COLUMN = 1
 JOURNAL_LEVEL_ERROR = "2"
 LOG_TERMINAL_STARTED_RE = re.compile(r"MetaTrader 5 .*build \d+ started", re.IGNORECASE)
 LOG_AUTHORIZED_RE = re.compile(r"authorized on ([^ ]+)", re.IGNORECASE)
-# A rejected login. MT4 heritage ("authorization on <server> failed"); the
-# MetaTrader 5 wording has not been observed.
+# A rejected login. Observed (build 6320, Darwinex-Demo refusing new logins):
+#   Network   '<login>': authorization on <server> failed (Service is not available)
 # These two are also run by grep -E on the host, so they stay POSIX ERE.
 LOG_AUTH_FAILED_RE = re.compile(
     r"authorization on [^ ]+ failed|invalid account", re.IGNORECASE

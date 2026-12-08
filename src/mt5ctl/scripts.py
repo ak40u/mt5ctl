@@ -871,6 +871,18 @@ done
 """
 
 
+# The journal lines `status` reads from the whole file: starts and connection
+# events, as POSIX ERE for grep on the host.
+_EVENTS_ERE = "|".join(
+    (
+        r"MetaTrader 5 .*build [0-9]+ started",
+        mt5spec.LOG_AUTHORIZED_RE.pattern,
+        mt5spec.LOG_AUTH_FAILED_RE.pattern,
+        mt5spec.LOG_CONNECTION_LOST_RE.pattern,
+    )
+)
+
+
 def build_status_script(
     specs: Iterable[tuple[str, str, ServiceScope, str, str]], tail_bytes: int
 ) -> str:
@@ -879,7 +891,7 @@ def build_status_script(
     Each spec is ``(terminal id, unit, scope, data dir, mode)``, mode being
     ``systemd`` or ``process``. One line per terminal::
 
-        TERM|<id>|<state>|<active s|-1>|<journal age s|-1>|<estab|-1>|<b64 journal tail>|<procs|-1>
+        TERM|<id>|<state>|<active s|-1>|<journal age s|-1>|<estab|-1>|<b64 journal tail>|<procs|-1>|<b64 events>
 
     ``active`` is the unit's uptime. ``estab`` counts established connections
     to :data:`mt5spec.BROKER_PORT` owned by the unit's terminal processes; ``-1``
@@ -887,7 +899,9 @@ def build_status_script(
     "disconnected". ``procs`` counts the terminal's own processes in the unit
     (``-1``: the unit's cgroup could not be read), so an active unit whose
     terminal never started shows as such. The journal tail is decoded and
-    searched in Python.
+    searched in Python. ``events`` are the start and connection lines of the
+    whole journal file (the last 40, UTF-8): after a start a hundred experts log
+    their indicators, and the tail no longer reaches back to the authorization.
     """
     calls = "\n".join(
         f"emit {sh_quote(tid)} {sh_quote(unit)} {sh_quote(_systemctl(scope, mutate=False))} "
@@ -935,9 +949,10 @@ emit() {{
     fi
   fi
   log=$(ls -1 "$dir"/{_JOURNAL} 2>/dev/null | sort | tail -1)
-  age=-1; tail=""
+  age=-1; tail=""; events=""
   if [ -n "$log" ]; then
     age=$((NOW - $(fmtime "$log"))); tail=$(tail -c {int(tail_bytes)} "$log" | base64 | tr -d '\\n')
+    events=$(iconv -f UTF-16LE -t UTF-8 "$log" 2>/dev/null | grep -iE {sh_quote(_EVENTS_ERE)} | tail -n 40 | base64 | tr -d '\\n')
   fi
   estab=-1
   procs=-1
@@ -957,7 +972,7 @@ emit() {{
       done
     fi
   fi
-  echo "TERM{SEP}$id{SEP}$st{SEP}$active{SEP}$age{SEP}$estab{SEP}$tail{SEP}$procs"
+  echo "TERM{SEP}$id{SEP}$st{SEP}$active{SEP}$age{SEP}$estab{SEP}$tail{SEP}$procs{SEP}$events"
 }}
 {calls}
 """

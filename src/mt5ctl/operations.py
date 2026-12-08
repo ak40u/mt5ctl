@@ -82,7 +82,10 @@ T = TypeVar("T")
 
 # Drain must outlast the unit's own stop timeout plus a slow Wine teardown.
 DRAIN_TIMEOUT_S = 90
-CONTROL_TIMEOUT_S = 180.0
+# systemctl stop may take up to two TimeoutStopSec (ExecStop, then SIGTERM before
+# SIGKILL); 660 s covers TimeoutStopSec=300. Cutting the call short leaves the unit
+# half-stopped and reports a failure the unit has not had yet.
+CONTROL_TIMEOUT_S = float(os.environ.get("MT5CTL_CONTROL_TIMEOUT_S", "660"))
 # process mode: how long the stop waits for the terminal after stop_command.
 PROCESS_STOP_WAIT_S = 50
 # A terminal needs up to a minute or two to reconnect and load a large set of
@@ -179,7 +182,9 @@ def journal_connection(text: str) -> tuple[bool | None, str | None]:
     for line in text.splitlines():
         if mt5spec.LOG_AUTHORIZED_RE.search(line):
             state, event = True, line.strip()
-        elif mt5spec.LOG_CONNECTION_LOST_RE.search(line):
+        elif mt5spec.LOG_CONNECTION_LOST_RE.search(line) or mt5spec.LOG_AUTH_FAILED_RE.search(
+            line
+        ):
             state, event = False, line.strip()
     return state, event
 
@@ -219,13 +224,24 @@ def journal_trading_disabled(text: str) -> str | None:
 
 
 def _parse_status_line(fields: list[str], term: Terminal, host: Host) -> TerminalStatus:
-    _tid, state, active, age, estab, tail, procs = (fields + [""] * 7)[:7]
+    _tid, state, active, age, estab, tail, procs, events = (fields + [""] * 8)[:8]
     process_count = _int_or_none(procs)
     journal = decode_lenient(_unb64(tail))
+    # The start and connection lines of the whole file when the host sent them:
+    # the tail alone may begin after the authorization (see build_status_script).
     session = since_latest_start(journal)
-    journal_state, event = journal_connection(session)
+    connection = since_latest_start(decode_lenient(_unb64(events))) if events else session
+    journal_state, event = journal_connection(connection)
     sockets = _int_or_none(estab)
-    connected = (sockets > 0) if sockets is not None else journal_state
+    # A socket alone is not a session: the terminal pings access points over
+    # port 443 while the server refuses its logins ("authorization on <server>
+    # failed (Service is not available)"). The latest connection event since the
+    # start wins when it says disconnected or refused.
+    connected: bool | None
+    if journal_state is False:
+        connected = False
+    else:
+        connected = (sockets > 0) if sockets is not None else journal_state
     running = state == "active"
     if not running:
         # A stopped terminal's journal describes its last session, not now.
@@ -467,8 +483,14 @@ def evaluate_verify(
     otherwise pass on the service state alone.
     """
     loaded_n, failed_n = journal_instances(journal)
-    journal_state, _ = journal_connection(journal)
-    connected = st.connected if st.connected is not None else journal_state
+    journal_state, _ = journal_connection(since_latest_start(journal))
+    # After a start mt5ctl waits for the session itself: "authorized" in the journal,
+    # not an open socket (see _parse_status_line).
+    connected = (
+        journal_state
+        if require_start
+        else (st.connected if st.connected is not None else journal_state)
+    )
     ok_names: list[str] = []
     failed: list[str] = []
     pending: list[str] = []

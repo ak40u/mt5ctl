@@ -8,6 +8,7 @@ a host.
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 from collections import Counter
@@ -517,6 +518,54 @@ def test_verify_counts_charts_not_expert_names() -> None:
     assert operations.evaluate_verify(st, journal, expected).healthy
 
 
+REFUSED = (
+    "HJ\t0\t23:34:50.100\tTerminal\tMetaTrader 5 x64 build 6320 started\n"
+    "KI\t2\t23:35:17.785\tNetwork\t'12345': authorization on Darwinex-Demo failed "
+    "(Service is not available)\n"
+)
+
+
+def test_a_refused_login_counts_as_disconnected() -> None:
+    assert operations.journal_connection(REFUSED)[0] is False
+    later = REFUSED + "KI\t0\t23:40:00\tNetwork\t'12345': authorized on Darwinex-Demo\n"
+    assert operations.journal_connection(later)[0] is True
+
+
+def _status_line(estab: str, tail: str, events: str | None) -> list[str]:
+    b64 = base64.b64encode(tail.encode()).decode()
+    fields = ["demo1", "active", "600", "5", estab, b64, "1"]
+    if events is not None:
+        fields.append(base64.b64encode(events.encode()).decode())
+    return fields
+
+
+def test_status_is_not_connected_on_a_socket_while_the_server_refuses(tmp_path: Path) -> None:
+    """An access-point ping holds port 443 while every login is refused."""
+    reg = make_registry(tmp_path)
+    term, host = reg.terminal("demo1"), reg.hosts["here"]
+    indicators = "custom indicator SqATR (EURCAD,H4) loaded succesfully\n" * 50
+    # The tail starts after the refusal; the whole-file events still hold it.
+    st = operations._parse_status_line(_status_line("1", indicators, REFUSED), term, host)
+    assert st.connected is False
+    authorized = REFUSED + "'12345': authorized on Darwinex-Demo through AP\n"
+    st = operations._parse_status_line(_status_line("1", indicators, authorized), term, host)
+    assert st.connected is True
+    # A host that sent no events: the tail, then the sockets, as before.
+    st = operations._parse_status_line(_status_line("1", REFUSED, None), term, host)
+    assert st.connected is False
+    st = operations._parse_status_line(_status_line("1", indicators, None), term, host)
+    assert st.connected is True
+
+
+def test_verify_after_a_start_needs_the_authorization() -> None:
+    st = TerminalStatus("t", "h", Env.DEMO, "active", connected=True)
+    report = operations.evaluate_verify(st, REFUSED, Counter(), require_start=True)
+    assert report.connected is False and not report.healthy
+    no_word_yet = REFUSED.splitlines(keepends=True)[0]
+    report = operations.evaluate_verify(st, no_word_yet, Counter(), require_start=True)
+    assert report.connected is None and not report.healthy
+
+
 def test_journal_connection_takes_the_latest_event() -> None:
     assert operations.journal_connection("authorized on A\nconnection to A lost\n")[0] is False
     assert operations.journal_connection("no connection\nauthorized on A\n")[0] is True
@@ -751,6 +800,7 @@ def test_journal_errors_are_reported() -> None:
     journal = (
         'QR\t2\t11:41:43.557\tTerminal\tcannot load config "cfg\\login.ini" at start\n'
         "HJ\t0\t11:41:45.227\tTerminal\tMetaTrader 5 x64 build 6320 started\n"
+        "KI\t0\t11:41:47.100\tNetwork\t'1': authorized on Demo through Access Point\n"
     )
     report = operations.evaluate_verify(st, journal, Counter(), require_start=True)
     assert report.started is True and report.healthy
